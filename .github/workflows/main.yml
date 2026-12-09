@@ -97,6 +97,11 @@ jobs:
         run: |
           trap 'rm -rf "$(pwd)/.otvar-dev"' EXIT
           OT_PROV_ORCHESTRATOR_PATH="${OT_PROV_ORCHESTRATOR_PATH}" OT_PROV_ORCHESTRATOR_UNPACK="${OT_PROV_ORCHESTRATOR_UNPACK}" OPENTITAN_VAR_DIR=$(pwd)/.otvar-dev ./tests/run_ate_test.sh
+      - name: Run provisioning appliance load test (Thales HSM, PQ)
+        if: always()
+        run: |
+          trap 'rm -rf "$(pwd)/.otvar-prod-pa-pq"' EXIT
+          OPENTITAN_VAR_DIR=$(pwd)/.otvar-prod-pa-pq ./tests/run_pa_loadtest.sh --prod --pq
       - name: Run provisioning appliance load test (Thales HSM)
         if: always()
         run: |
@@ -107,6 +112,11 @@ jobs:
         run: |
           trap 'rm -rf "$(pwd)/.otvar-prod-tls"' EXIT
           OPENTITAN_VAR_DIR=$(pwd)/.otvar-prod-tls ./tests/run_tls_test.sh --prod
+      - name: Run integration tests (Thales HSM, PQ)
+        if: always()
+        run: |
+          trap 'rm -rf "$(pwd)/.otvar-prod-ate-pq"' EXIT
+          OT_PROV_ORCHESTRATOR_PATH="${OT_PROV_ORCHESTRATOR_PATH}" OT_PROV_ORCHESTRATOR_UNPACK="${OT_PROV_ORCHESTRATOR_UNPACK}" OPENTITAN_VAR_DIR=$(pwd)/.otvar-prod-ate-pq ./tests/run_ate_test.sh --prod --pq
       - name: Run integration tests (Thales HSM)
         if: always()
         run: |
