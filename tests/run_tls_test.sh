@@ -12,6 +12,8 @@ set -m
 # Ensure we are running from the repository root
 cd "$(dirname "$0")/.."
 
+sh util/env_probe.sh || true
+
 # Build and deploy the provisioning infrastructure.
 source util/integration_test_setup.sh
 
