@@ -46,5 +46,11 @@ configure_make(
     ],
     # OpenSSL's Configure script doesn't like some of the default flags
     # passed by rules_foreign_cc, so we keep it simple.
-    targets = ["install_sw"],
+    # Build in parallel, then install serially: 'make -j install_sw'
+    # compiles the same objects in parallel sub-makes and fails.
+    # Each entry runs as 'make <target> <args>'.
+    targets = [
+        "-j16 build_sw",
+        "install_sw",
+    ],
 )
