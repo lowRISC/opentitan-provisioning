@@ -115,10 +115,24 @@ type HSM struct {
 	sessions *sessionQueue
 }
 
+// closeAll closes all the sessions in the queue.
+func (q *sessionQueue) closeAll() {
+	for {
+		select {
+		case s := <-q.s:
+			if err := s.Close(); err != nil {
+				log.Printf("failed to close HSM session: %v", err)
+			}
+		default:
+			return
+		}
+	}
+}
+
 // openSessions opens `numSessions` sessions on the HSM `tokSlot` slot number.
 // Logs in as crypto user with `hsmPW` password. Connects via PKCS#11 shared
 // library in `soPath`.
-func openSessions(soPath, hsmPW string, tokSlot, numSessions int) (*sessionQueue, error) {
+func openSessions(soPath, hsmPW string, tokSlot, numSessions int) (_ *sessionQueue, err error) {
 	mod, err := pk11.Load(soPath)
 	if err != nil {
 		return nil, fmt.Errorf("fail to load pk11: %v", err)
@@ -132,20 +146,26 @@ func openSessions(soPath, hsmPW string, tokSlot, numSessions int) (*sessionQueue
 	}
 
 	sessions := newSessionQueue(numSessions)
+	// Do not leak the sessions already opened if a later step fails.
+	defer func() {
+		if err != nil {
+			sessions.closeAll()
+		}
+	}()
 	for i := 0; i < numSessions; i++ {
 		s, err := toks[tokSlot].OpenSession()
 		if err != nil {
 			return nil, fmt.Errorf("fail to open session to HSM: %v", err)
 		}
 
-		err = s.Login(pk11.NormalUser, hsmPW)
-		if err != nil {
-			return nil, fmt.Errorf("fail to login into the HSM: %v", err)
-		}
-
 		err = sessions.insert(s)
 		if err != nil {
 			return nil, fmt.Errorf("failed to enqueue session: %v", err)
+		}
+
+		err = s.Login(pk11.NormalUser, hsmPW)
+		if err != nil {
+			return nil, fmt.Errorf("fail to login into the HSM: %v", err)
 		}
 	}
 	return sessions, nil
@@ -169,11 +189,17 @@ func GetKeyIDByLabel(session *pk11.Session, classKeyType pk11.ClassAttribute, la
 }
 
 // NewHSM creates a new instance of HSM, with dedicated session and keys.
-func NewHSM(cfg HSMConfig) (*HSM, error) {
+func NewHSM(cfg HSMConfig) (_ *HSM, err error) {
 	sq, err := openSessions(cfg.SOPath, cfg.HSMPassword, cfg.SlotID, cfg.NumSessions)
 	if err != nil {
 		return nil, fmt.Errorf("fail to get session: %v", err)
 	}
+	// Runs after the deferred release below, so the queue is full again.
+	defer func() {
+		if err != nil {
+			sq.closeAll()
+		}
+	}()
 
 	hsm := &HSM{
 		sessions: sq,

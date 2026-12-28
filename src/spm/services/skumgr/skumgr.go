@@ -128,7 +128,18 @@ func (m *Manager) LoadSku(skuName string) (*Sku, error) {
 		pubKeys[i] = key.Name
 	}
 
-	// Create new instance of HSM.
+	// Load all certificates referenced in the SKU configuration.
+	certs := make(map[string]*x509.Certificate)
+	for _, cert := range cfg.Certs {
+		c, err := utils.LoadCertFromFile(m.configDir, cert.Path)
+		if err != nil {
+			return nil, fmt.Errorf("could not load cert: %v", err)
+		}
+		certs[cert.Name] = c
+	}
+
+	// Create new instance of HSM. This is the last step that can fail, so its
+	// sessions cannot be left open by a SKU that does not load.
 	seHandle, err := se.NewHSM(se.HSMConfig{
 		SOPath:        m.hsmSOLibPath,
 		SlotID:        cfg.SlotID,
@@ -140,16 +151,6 @@ func (m *Manager) LoadSku(skuName string) (*Sku, error) {
 	})
 	if err != nil {
 		return nil, fmt.Errorf("fail to create an instance of HSM: %v", err)
-	}
-
-	// Load all certificates referenced in the SKU configuration.
-	certs := make(map[string]*x509.Certificate)
-	for _, cert := range cfg.Certs {
-		c, err := utils.LoadCertFromFile(m.configDir, cert.Path)
-		if err != nil {
-			return nil, fmt.Errorf("could not load cert: %v", err)
-		}
-		certs[cert.Name] = c
 	}
 
 	sku := &Sku{

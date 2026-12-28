@@ -197,6 +197,17 @@ func (s *Session) Login(user UserType, pin string) error {
 	return nil
 }
 
+// Close closes the session.
+//
+// It does not log out: all sessions on a token share the login state, which
+// ends when the last of them is closed.
+func (s *Session) Close() error {
+	if err := s.tok.m.Raw().CloseSession(s.raw); err != nil {
+		return newError(err, "could not close session on slot %d", s.tok.slot)
+	}
+	return nil
+}
+
 // Logout logs out of the current session.
 //
 // Panics on failure, so that errors are not silently swallowed by defer.
