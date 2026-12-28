@@ -6,6 +6,7 @@
 package se
 
 import (
+	"context"
 	"crypto"
 	"crypto/hmac"
 	"crypto/mldsa"
@@ -67,6 +68,23 @@ func (q *sessionQueue) getHandle() (*pk11.Session, func()) {
 		q.insert(s)
 	}
 	return s, release
+}
+
+// getHandleContext is like getHandle, but stops waiting once `ctx` is done.
+func (q *sessionQueue) getHandleContext(ctx context.Context) (*pk11.Session, func(), error) {
+	// A request that has already ended must not take a free session.
+	if err := ctx.Err(); err != nil {
+		return nil, nil, fmt.Errorf("no HSM session: %w", err)
+	}
+	select {
+	case s := <-q.s:
+		release := func() {
+			q.insert(s)
+		}
+		return s, release, nil
+	case <-ctx.Done():
+		return nil, nil, fmt.Errorf("no HSM session: %w", ctx.Err())
+	}
 }
 
 // HSMConfig contains parameters used to configure a new HSM instance with the
@@ -222,8 +240,11 @@ func (h *HSM) ExecuteCmd(cmd CmdFunc) error {
 }
 
 // VerifySession verifies that a session to the HSM for a given SKU is active
-func (h *HSM) VerifySession() error {
-	session, release := h.sessions.getHandle()
+func (h *HSM) VerifySession(ctx context.Context) error {
+	session, release, err := h.sessions.getHandleContext(ctx)
+	if err != nil {
+		return err
+	}
 	defer release()
 
 	kca, ok := h.PrivateKeys["KCAPriv"]
@@ -231,19 +252,26 @@ func (h *HSM) VerifySession() error {
 		return fmt.Errorf("failed to find KCAPriv key UID")
 	}
 
-	_, err := session.FindPrivateKey(kca)
+	_, err = session.FindPrivateKey(kca)
 	if err != nil {
 		return fmt.Errorf("failed to verify session: %v", err)
 	}
 	return nil
 }
 
-func (h *HSM) GenerateTokens(params []*TokenParams) ([]TokenResult, error) {
-	session, release := h.sessions.getHandle()
+func (h *HSM) GenerateTokens(ctx context.Context, params []*TokenParams) ([]TokenResult, error) {
+	session, release, err := h.sessions.getHandleContext(ctx)
+	if err != nil {
+		return nil, err
+	}
 	defer release()
 
 	Tokens := []TokenResult{}
 	for _, p := range params {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("stopped generating tokens: %w", err)
+		}
+
 		// Only support extracting random seeds using a wrapping key.
 		if p.Type != TokenTypeKeyGen && p.Wrap != WrappingMechanismNone {
 			return nil, fmt.Errorf("unsupported key type %v and wrap %v", p.Type, p.Wrap)
@@ -458,8 +486,11 @@ func hashFromSignatureAlgorithm(alg x509.SignatureAlgorithm) (crypto.Hash, error
 	}
 }
 
-func (h *HSM) EndorseCert(tbs []byte, params EndorseCertParams) ([]byte, error) {
-	session, release := h.sessions.getHandle()
+func (h *HSM) EndorseCert(ctx context.Context, tbs []byte, params EndorseCertParams) ([]byte, error) {
+	session, release, err := h.sessions.getHandleContext(ctx)
+	if err != nil {
+		return nil, err
+	}
 	defer release()
 
 	keyID, err := GetKeyIDByLabel(session, pk11.ClassPrivateKey, params.KeyLabel)
@@ -571,12 +602,15 @@ func exportPublicKey(privateKey pk11.PrivateKey) (crypto.PublicKey, error) {
 	return publicKey, nil
 }
 
-func (h *HSM) EndorseData(data []byte, params EndorseCertParams) ([]byte, []byte, error) {
+func (h *HSM) EndorseData(ctx context.Context, data []byte, params EndorseCertParams) ([]byte, []byte, error) {
 	if params.SignatureAlgorithm == nil && params.MldsaAlgorithm == nil {
 		return nil, nil, fmt.Errorf("no signature algorithm specified")
 	}
 
-	session, release := h.sessions.getHandle()
+	session, release, err := h.sessions.getHandleContext(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
 	defer release()
 
 	// Get the PKCS#11 private key object.
@@ -645,8 +679,11 @@ func (h *HSM) EndorseData(data []byte, params EndorseCertParams) ([]byte, []byte
 	return asn1MldsaPublicKey, sigBytes, nil
 }
 
-func (h *HSM) VerifyMLDSASignature(keyLabel string, data, signature []byte) error {
-	session, release := h.sessions.getHandle()
+func (h *HSM) VerifyMLDSASignature(ctx context.Context, keyLabel string, data, signature []byte) error {
+	session, release, err := h.sessions.getHandleContext(ctx)
+	if err != nil {
+		return err
+	}
 	defer release()
 
 	keyID, err := GetKeyIDByLabel(session, pk11.ClassPrivateKey, keyLabel)
@@ -667,8 +704,11 @@ func (h *HSM) VerifyMLDSASignature(keyLabel string, data, signature []byte) erro
 	return pubKey.VerifyMLDSA(data, signature)
 }
 
-func (h *HSM) VerifyWASSignature(params VerifyWASParams) error {
-	session, release := h.sessions.getHandle()
+func (h *HSM) VerifyWASSignature(ctx context.Context, params VerifyWASParams) error {
+	session, release, err := h.sessions.getHandleContext(ctx)
+	if err != nil {
+		return err
+	}
 	defer release()
 
 	wsUID, ok := h.SymmetricKeys[params.Seed]

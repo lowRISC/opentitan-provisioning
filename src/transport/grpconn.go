@@ -14,11 +14,13 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"time"
 
 	"github.com/lowRISC/opentitan-provisioning/src/utils"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/peer"
+	"google.golang.org/grpc/status"
 )
 
 // loadCertPool returns a certificate pool initialized with the CA certificates
@@ -193,6 +195,26 @@ func ExtractClientIP(ctx context.Context) (string, error) {
 	// Get the client's IP & DNS from the context
 	clientIP, _, err := net.SplitHostPort(p.Addr.String())
 	return clientIP, err
+}
+
+// RequestTimeoutInterceptor returns a gRPC unary interceptor that gives a
+// request without a deadline one of `timeout`; zero disables that. A request
+// that fails after it has ended is reported as DeadlineExceeded or Canceled,
+// whatever code the handler picked.
+func RequestTimeoutInterceptor(timeout time.Duration) grpc.UnaryServerInterceptor {
+	return func(ctx context.Context, req interface{}, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (interface{}, error) {
+		if _, ok := ctx.Deadline(); !ok && timeout > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, timeout)
+			defer cancel()
+		}
+		resp, err := handler(ctx, req)
+		if err != nil && ctx.Err() != nil {
+			code := status.FromContextError(ctx.Err()).Code()
+			return nil, status.Error(code, status.Convert(err).Message())
+		}
+		return resp, err
+	}
 }
 
 // CheckEndpointInterceptor is a gRPC unary interceptor that checks the client's IP address against
