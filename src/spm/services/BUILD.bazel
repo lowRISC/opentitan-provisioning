@@ -65,6 +65,7 @@ go_test(
         "//src/pk11",
         "//src/pk11:test_support",
         "//src/utils",
+        "@com_github_miekg_pkcs11//:go_default_library",
         "@io_bazel_rules_go//go/tools/bazel",
         "@org_golang_x_crypto//hkdf",
         "@org_golang_x_crypto//sha3",

@@ -22,6 +22,7 @@ import (
 	"testing"
 
 	"github.com/bazelbuild/rules_go/go/tools/bazel"
+	"github.com/miekg/pkcs11"
 	"golang.org/x/crypto/sha3"
 
 	"github.com/lowRISC/opentitan-provisioning/src/pk11"
@@ -112,6 +113,55 @@ func MakeHSM(t *testing.T) (*HSM, []byte, []byte) {
 		},
 		hsSeed,
 		lsSeed
+}
+
+// PKCS#11 session states, which the pkcs11 package does not define.
+const (
+	ckSessionRWPublic = 2
+	ckSessionRWUser   = 3
+)
+
+// loginState returns the state of a new session on the test's token. All
+// sessions on a token share the login, which ends when the last one is closed.
+func loginState(t *testing.T) uint {
+	t.Helper()
+	ctx := ts.GetMod().Raw()
+	slots, err := ctx.GetSlotList(true)
+	ts.Check(t, err)
+	sh, err := ctx.OpenSession(slots[ts.GetSlot(t)], pkcs11.CKF_SERIAL_SESSION|pkcs11.CKF_RW_SESSION)
+	ts.Check(t, err)
+	defer ctx.CloseSession(sh)
+	info, err := ctx.GetSessionInfo(sh)
+	ts.Check(t, err)
+	return info.State
+}
+
+func TestNewHSMFailureClosesSessions(t *testing.T) {
+	ts.GetMod()
+	working := HSMConfig{
+		SOPath:      ts.Plugin(),
+		SlotID:      ts.GetSlot(t),
+		HSMPassword: ts.UserPin,
+		NumSessions: 3,
+	}
+	broken := working
+	broken.PrivateKeys = []string{"missing-label"}
+
+	if _, err := NewHSM(broken); err == nil {
+		t.Fatal("NewHSM succeeded with a missing private key label")
+	}
+	if got := loginState(t); got != ckSessionRWPublic {
+		t.Errorf("session state after a failed load = %d, want public: sessions were left open", got)
+	}
+
+	_, err := NewHSM(working)
+	ts.Check(t, err)
+	if _, err := NewHSM(broken); err == nil {
+		t.Fatal("NewHSM succeeded with a missing private key label")
+	}
+	if got := loginState(t); got != ckSessionRWUser {
+		t.Errorf("session state = %d, want logged in: a failed load logged out a working HSM", got)
+	}
 }
 
 func TestGenerateTokens(t *testing.T) {
