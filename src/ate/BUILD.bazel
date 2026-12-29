@@ -135,12 +135,29 @@ windows_binary(
     dep = ":ate_bin",
 )
 
+# x64 build of the same DLL, packaged as ate.dll in windows_x64.zip.
+windows_binary(
+    name = "ate_x64",
+    out = "x64/ate.dll",
+    dep = ":ate_bin",
+    platform = "//third_party/llvm_mingw:win64",
+)
+
 pkg_zip(
     name = "windows",
     srcs = [
         "ate_api.h",
         "ate_perso_blob.h",
         ":ate",
+    ],
+)
+
+pkg_zip(
+    name = "windows_x64",
+    srcs = [
+        "ate_api.h",
+        "ate_perso_blob.h",
+        ":ate_x64",
     ],
 )
 

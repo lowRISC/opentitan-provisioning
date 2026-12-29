@@ -4,7 +4,7 @@
 
 def _windows_platform_transition_impl(settings, attr):
     return {
-        "//command_line_option:platforms": "//third_party/llvm_mingw:win32",
+        "//command_line_option:platforms": attr.platform,
     }
 
 windows_platform_transition = transition(
@@ -24,7 +24,7 @@ def _windows_binary_impl(ctx):
     # produced by cc_binary targets with linkshared = True, executables by
     # regular cc_binary targets.
     extension = ctx.attr.extension
-    output = ctx.actions.declare_file(ctx.label.name + "." + extension)
+    output = ctx.actions.declare_file(ctx.attr.out or (ctx.label.name + "." + extension))
 
     found = False
     for f in dep[DefaultInfo].files.to_list():
@@ -54,6 +54,14 @@ windows_binary = rule(
             default = "dll",
             values = ["dll", "exe"],
             doc = "Artifact extension produced by `dep`.",
+        ),
+        # platform and out allow a Win64 build of the same `dep`.
+        "out": attr.string(
+            doc = "Output path relative to the package; default `<name>.<extension>`.",
+        ),
+        "platform": attr.string(
+            default = "//third_party/llvm_mingw:win32",
+            doc = "Windows platform to build `dep` for.",
         ),
         "_allowlist_function_transition": attr.label(
             default = "@bazel_tools//tools/allowlists/function_transition_allowlist",

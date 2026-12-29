@@ -61,3 +61,64 @@ toolchain(
     toolchain = ":win32_toolchain",
     toolchain_type = "@bazel_tools//tools/cpp:toolchain_type",
 )
+
+# Win64 (x86_64) toolchain for the x64 ATE DLL. Same llvm-mingw
+# distribution; the wrappers_x64 scripts select the x86_64-w64-mingw32 prefix.
+platform(
+    name = "win64",
+    constraint_values = [
+        "@platforms//os:windows",
+        "@platforms//cpu:x86_64",
+    ],
+)
+
+filegroup(
+    name = "compiler_components_x64",
+    srcs = [
+        "//third_party/llvm_mingw/wrappers_x64:compiler_wrappers",
+        "@llvm_mingw_files//:all",
+    ],
+)
+
+filegroup(
+    name = "linker_components_x64",
+    srcs = [
+        "//third_party/llvm_mingw/wrappers_x64:all",
+        "@llvm_mingw_files//:all",
+    ],
+)
+
+llvm_mingw_cc_toolchain_config(
+    name = "win64_config",
+    target_cpu = "x86_64",
+    target_system_name = "x86_64-w64-mingw32",
+    toolchain_identifier = "llvm_mingw_win64",
+    wrappers_dir = "wrappers_x64",
+)
+
+cc_toolchain(
+    name = "win64_toolchain",
+    all_files = ":linker_components_x64",
+    ar_files = ":compiler_components_x64",
+    as_files = ":compiler_components_x64",
+    compiler_files = ":compiler_components_x64",
+    dwp_files = ":compiler_components_x64",
+    linker_files = ":linker_components_x64",
+    objcopy_files = ":compiler_components_x64",
+    strip_files = ":compiler_components_x64",
+    supports_param_files = False,
+    toolchain_config = ":win64_config",
+)
+
+toolchain(
+    name = "cc_toolchain_win64",
+    exec_compatible_with = [
+        "@platforms//cpu:x86_64",
+    ],
+    target_compatible_with = [
+        "@platforms//os:windows",
+        "@platforms//cpu:x86_64",
+    ],
+    toolchain = ":win64_toolchain",
+    toolchain_type = "@bazel_tools//tools/cpp:toolchain_type",
+)

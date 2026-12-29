@@ -32,17 +32,25 @@ LD_ALL_ACTIONS = [
 ]
 
 def _cc_toolchain_config_impl(ctx):
+    wrappers = ctx.attr.wrappers_dir
+    triple = ctx.attr.target_system_name
     tool_paths = [
-        tool_path(name = "ar", path = "wrappers/ar"),
-        tool_path(name = "cpp", path = "wrappers/cpp"),
-        tool_path(name = "gcc", path = "wrappers/gcc"),
-        tool_path(name = "gcov", path = "wrappers/gcov"),
-        tool_path(name = "ld", path = "wrappers/ld"),
-        tool_path(name = "nm", path = "wrappers/nm"),
-        tool_path(name = "objcopy", path = "wrappers/objcopy"),
-        tool_path(name = "objdump", path = "wrappers/objdump"),
-        tool_path(name = "strip", path = "wrappers/strip"),
+        tool_path(name = "ar", path = wrappers + "/ar"),
+        tool_path(name = "cpp", path = wrappers + "/cpp"),
+        tool_path(name = "gcc", path = wrappers + "/gcc"),
+        tool_path(name = "gcov", path = wrappers + "/gcov"),
+        tool_path(name = "ld", path = wrappers + "/ld"),
+        tool_path(name = "nm", path = wrappers + "/nm"),
+        tool_path(name = "objcopy", path = wrappers + "/objcopy"),
+        tool_path(name = "objdump", path = wrappers + "/objdump"),
+        tool_path(name = "strip", path = wrappers + "/strip"),
     ]
+
+    # 32-bit Windows callers (MSVC / LabVIEW / TestStand ATE hosts) only
+    # guarantee 4-byte stack alignment (ESP % 4 == 0) on DLL entry, whereas
+    # Clang/MinGW assumes 16-byte alignment for SSE instructions. The Win64 ABI
+    # guarantees 16-byte alignment.
+    stackrealign_flags = ["-mstackrealign"] if ctx.attr.target_cpu == "x86_32" else []
 
     default_compile_flags = feature(
         name = "default_compile_flags",
@@ -61,11 +69,7 @@ def _cc_toolchain_config_impl(ctx):
                             "-Werror=date-time",
                             "-ffunction-sections",
                             "-fdata-sections",
-                            # 32-bit Windows callers (MSVC / LabVIEW / TestStand ATE hosts) only
-                            # guarantee 4-byte stack alignment (ESP % 4 == 0) on DLL entry, whereas
-                            # Clang/MinGW assumes 16-byte alignment for SSE instructions.
-                            "-mstackrealign",
-                        ],
+                        ] + stackrealign_flags,
                     ),
                 ],
             ),
@@ -152,18 +156,18 @@ def _cc_toolchain_config_impl(ctx):
     ]
 
     cxx_builtin_include_directories = [
-        "external/+_repo_rules+llvm_mingw_files/i686-w64-mingw32/include",
+        "external/+_repo_rules+llvm_mingw_files/" + triple + "/include",
         "external/+_repo_rules+llvm_mingw_files/lib/clang",
-        "external/_main~_repo_rules~llvm_mingw_files/i686-w64-mingw32/include",
+        "external/_main~_repo_rules~llvm_mingw_files/" + triple + "/include",
         "external/_main~_repo_rules~llvm_mingw_files/lib/clang",
     ]
 
     return cc_common.create_cc_toolchain_config_info(
         ctx = ctx,
-        toolchain_identifier = "llvm_mingw_win32",
-        target_cpu = "x86_32",
+        toolchain_identifier = ctx.attr.toolchain_identifier,
+        target_cpu = ctx.attr.target_cpu,
         host_system_name = "x86_64-unknown-linux-gnu",
-        target_system_name = "i686-w64-mingw32",
+        target_system_name = triple,
         target_libc = "mingw",
         compiler = "clang",
         abi_version = "unknown",
@@ -182,6 +186,14 @@ def _cc_toolchain_config_impl(ctx):
 
 llvm_mingw_cc_toolchain_config = rule(
     implementation = _cc_toolchain_config_impl,
-    attrs = {},
+    attrs = {
+        "target_cpu": attr.string(default = "x86_32"),
+        "target_system_name": attr.string(default = "i686-w64-mingw32"),
+        "toolchain_identifier": attr.string(default = "llvm_mingw_win32"),
+        "wrappers_dir": attr.string(
+            default = "wrappers",
+            doc = "Wrapper scripts directory, relative to this package.",
+        ),
+    },
     provides = [CcToolchainConfigInfo],
 )

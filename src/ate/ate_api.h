@@ -6,21 +6,13 @@
 #define OPENTITAN_PROVISIONING_SRC_ATE_ATE_API_H_
 
 #include <stddef.h>
+#include <stdint.h>
 
 #include <string>
 
 #ifdef _WIN32
 #define COMPILE_TIME_ASSERT(condition, msg) \
   typedef char COMPILE_TIME_ASSERT_##msg[(condition) ? 1 : -1]
-
-// types for TP
-typedef unsigned __int8 uint8_t;
-typedef unsigned __int16 uint16_t;
-typedef unsigned __int32 uint32_t;
-typedef unsigned __int64 uint64_t;
-typedef unsigned int size_t;
-#else  // not _WIN32
-#include <stdint.h>
 #endif  // _WIN32
 
 #ifdef __cplusplus
