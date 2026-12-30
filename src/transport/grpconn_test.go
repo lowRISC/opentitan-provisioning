@@ -5,6 +5,7 @@
 package grpconn
 
 import (
+	"context"
 	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
@@ -19,7 +20,40 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
+
+func TestRequestTimeoutInterceptor(t *testing.T) {
+	deadline := func(ctx context.Context, timeout time.Duration) (d time.Time, ok bool) {
+		RequestTimeoutInterceptor(timeout)(ctx, nil, nil, func(ctx context.Context, _ interface{}) (interface{}, error) {
+			d, ok = ctx.Deadline()
+			return nil, nil
+		})
+		return d, ok
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
+	defer cancel()
+	want, _ := ctx.Deadline()
+	if got, _ := deadline(ctx, time.Second); got != want {
+		t.Errorf("client deadline replaced: got %v, want %v", got, want)
+	}
+	if _, ok := deadline(context.Background(), 0); ok {
+		t.Errorf("a zero timeout added a deadline")
+	}
+
+	// A handler that gives up because the request ended.
+	_, err := RequestTimeoutInterceptor(10*time.Millisecond)(context.Background(), nil, nil,
+		func(ctx context.Context, _ interface{}) (interface{}, error) {
+			<-ctx.Done()
+			return nil, status.Error(codes.Internal, "no HSM session")
+		})
+	if got := status.Code(err); got != codes.DeadlineExceeded {
+		t.Errorf("code = %v, want %v", got, codes.DeadlineExceeded)
+	}
+}
 
 func TestApplyMLKEMConfig(t *testing.T) {
 	tlsConfig := &tls.Config{}

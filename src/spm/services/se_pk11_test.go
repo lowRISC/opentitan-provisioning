@@ -6,6 +6,7 @@ package se
 
 import (
 	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/hmac"
@@ -15,11 +16,13 @@ import (
 	"encoding/asn1"
 	"encoding/hex"
 	"encoding/pem"
+	"errors"
 	"log"
 	"math/big"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bazelbuild/rules_go/go/tools/bazel"
 	"github.com/miekg/pkcs11"
@@ -204,7 +207,7 @@ func TestGenerateTokens(t *testing.T) {
 	}
 
 	// Generate the actual tokens (using the HSM).
-	res, err := hsm.GenerateTokens(params)
+	res, err := hsm.GenerateTokens(context.Background(), params)
 	ts.Check(t, err)
 	tokens := make([][]byte, len(res))
 	for i, r := range res {
@@ -257,7 +260,7 @@ func TestGenerateSymmKeysWrap(t *testing.T) {
 	}
 
 	// Generate the actual tokens (using the HSM).
-	res, err := hsm.GenerateTokens(params)
+	res, err := hsm.GenerateTokens(context.Background(), params)
 	ts.Check(t, err)
 	if len(res) != 1 {
 		t.Fatal("expected 1 token, got", len(res))
@@ -343,7 +346,7 @@ func TestEndorseCert(t *testing.T) {
 
 	log.Printf("Endorsing cert")
 	sigAlg := x509.ECDSAWithSHA256
-	certDER, err := hsm.EndorseCert(tbs, EndorseCertParams{
+	certDER, err := hsm.EndorseCert(context.Background(), tbs, EndorseCertParams{
 		KeyLabel:           kcaPrivName,
 		SignatureAlgorithm: &sigAlg,
 		Roots:              []*x509.Certificate{caCert},
@@ -383,7 +386,7 @@ func TestEndorseData(t *testing.T) {
 	// Perform data signature operation.
 	log.Printf("Endorsing data")
 	sigAlg := x509.ECDSAWithSHA256
-	asn1PubKey, asn1Sig, err := hsm.EndorseData(data, EndorseCertParams{
+	asn1PubKey, asn1Sig, err := hsm.EndorseData(context.Background(), data, EndorseCertParams{
 		KeyLabel:           kIdPrivName,
 		SignatureAlgorithm: &sigAlg,
 	})
@@ -437,7 +440,7 @@ func TestVerifyWASSignature(t *testing.T) {
 	mac.Write(data)
 	sig := mac.Sum(nil)
 
-	err = hsm.VerifyWASSignature(VerifyWASParams{
+	err = hsm.VerifyWASSignature(context.Background(), VerifyWASParams{
 		Data:        data,
 		Diversifier: dev,
 		Sku:         "sival",
@@ -469,7 +472,7 @@ func TestVerifyWASSignatureLogOnly(t *testing.T) {
 	sig[0] ^= 0xff
 
 	t.Run("incorrect signature log only", func(t *testing.T) {
-		err = hsm.VerifyWASSignature(VerifyWASParams{
+		err = hsm.VerifyWASSignature(context.Background(), VerifyWASParams{
 			Data:        data,
 			Diversifier: dev,
 			Sku:         "sival",
@@ -483,7 +486,7 @@ func TestVerifyWASSignatureLogOnly(t *testing.T) {
 	})
 
 	t.Run("incorrect signature no log only", func(t *testing.T) {
-		err = hsm.VerifyWASSignature(VerifyWASParams{
+		err = hsm.VerifyWASSignature(context.Background(), VerifyWASParams{
 			Data:        data,
 			Diversifier: dev,
 			Sku:         "sival",
@@ -520,7 +523,7 @@ func TestEndorseCertMldsa(t *testing.T) {
 
 	tbs := readFile(t, diceMLDSATBSPath)
 
-	_, err := hsm.EndorseCert(tbs, EndorseCertParams{
+	_, err := hsm.EndorseCert(context.Background(), tbs, EndorseCertParams{
 		KeyLabel:       kcaPrivName,
 		MldsaAlgorithm: &MldsaParams{ParameterSets: MldsaParameterSet44},
 		Roots:          []*x509.Certificate{},
@@ -552,7 +555,7 @@ func TestEndorseDataMldsa(t *testing.T) {
 
 	data := readFile(t, diceTBSPath)
 
-	asn1PubKey, sigBytes, err := hsm.EndorseData(data, EndorseCertParams{
+	asn1PubKey, sigBytes, err := hsm.EndorseData(context.Background(), data, EndorseCertParams{
 		KeyLabel:       kIdPrivName,
 		MldsaAlgorithm: &MldsaParams{ParameterSets: MldsaParameterSet87},
 	})
@@ -572,7 +575,7 @@ func TestEndorseDataMldsa(t *testing.T) {
 	}
 
 	// Non-87 parameter sets are rejected for EndorseData.
-	_, _, err = hsm.EndorseData(data, EndorseCertParams{
+	_, _, err = hsm.EndorseData(context.Background(), data, EndorseCertParams{
 		KeyLabel:       kIdPrivName,
 		MldsaAlgorithm: &MldsaParams{ParameterSets: MldsaParameterSet44},
 	})
@@ -609,7 +612,7 @@ func TestEndorseCertNoAlg(t *testing.T) {
 
 	tbs := readFile(t, diceTBSPath)
 
-	_, err := hsm.EndorseCert(tbs, EndorseCertParams{
+	_, err := hsm.EndorseCert(context.Background(), tbs, EndorseCertParams{
 		KeyLabel:      kcaPrivName,
 		Roots:         []*x509.Certificate{},
 		Intermediates: []*x509.Certificate{},
@@ -642,7 +645,7 @@ func TestEndorseDataNoAlg(t *testing.T) {
 
 	data := readFile(t, diceTBSPath)
 
-	_, _, err = hsm.EndorseData(data, EndorseCertParams{
+	_, _, err = hsm.EndorseData(context.Background(), data, EndorseCertParams{
 		KeyLabel: kIdPrivName,
 	})
 
@@ -651,5 +654,27 @@ func TestEndorseDataNoAlg(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "no signature algorithm specified") {
 		t.Fatalf("expected error containing 'no signature algorithm specified', got %v", err)
+	}
+}
+
+// A request must not wait for a session once it has ended, nor take one.
+func TestRequestEndStopsSessionWait(t *testing.T) {
+	hsm, _, _ := MakeHSM(t)
+	_, release := hsm.sessions.getHandle()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := hsm.GenerateTokens(ctx, nil); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("GenerateTokens with all sessions busy = %v, want deadline exceeded", err)
+	}
+	release()
+
+	ctx, cancel = context.WithCancel(context.Background())
+	cancel()
+	if _, err := hsm.GenerateTokens(ctx, nil); !errors.Is(err, context.Canceled) {
+		t.Errorf("GenerateTokens for a canceled request = %v, want canceled", err)
+	}
+	if got := len(hsm.sessions.s); got != 1 {
+		t.Errorf("free sessions = %d, want 1", got)
 	}
 }

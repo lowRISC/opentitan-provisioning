@@ -271,7 +271,7 @@ func (s *server) DeriveTokens(ctx context.Context, request *pbp.DeriveTokensRequ
 	}
 
 	// Generate the symmetric keys.
-	res, err := sku.SeHandle.GenerateTokens(keygenParams)
+	res, err := sku.SeHandle.GenerateTokens(ctx, keygenParams)
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "could not generate symmetric key for sku %q: %v", request.Sku, err)
 	}
@@ -504,7 +504,7 @@ func (s *server) EndorseCerts(ctx context.Context, request *pbp.EndorseCertsRequ
 		wasDisable = "false"
 	}
 
-	err = sku.SeHandle.VerifyWASSignature(se.VerifyWASParams{
+	err = sku.SeHandle.VerifyWASSignature(ctx, se.VerifyWASParams{
 		Signature:   request.Signature,
 		Data:        wasData,
 		Diversifier: request.Diversifier,
@@ -563,7 +563,7 @@ func (s *server) EndorseCerts(ctx context.Context, request *pbp.EndorseCertsRequ
 					rootCert,
 				},
 			}
-			cert, err := sku.SeHandle.EndorseCert(bundle.Tbs, params)
+			cert, err := sku.SeHandle.EndorseCert(ctx, bundle.Tbs, params)
 			if err != nil {
 				return nil, status.Errorf(codes.Internal, "could not endorse ECDSA cert for %q: %v", bundle.KeyParams.KeyLabel, err)
 			}
@@ -590,7 +590,7 @@ func (s *server) EndorseCerts(ctx context.Context, request *pbp.EndorseCertsRequ
 					rootCertMldsa,
 				},
 			}
-			cert, err := sku.SeHandle.EndorseCert(bundle.Tbs, params)
+			cert, err := sku.SeHandle.EndorseCert(ctx, bundle.Tbs, params)
 			if err != nil {
 				return nil, status.Errorf(codes.Internal, "could not endorse MLDSA cert for %q: %v", bundle.KeyParams.KeyLabel, err)
 			}
@@ -609,7 +609,7 @@ func (s *server) EndorseCerts(ctx context.Context, request *pbp.EndorseCertsRequ
 	}, nil
 }
 
-func endorsePayload(skuName string, sku *skumgr.Sku, keyParams *pbc.SigningKeyParams, data []byte) ([]byte, []byte, error) {
+func endorsePayload(ctx context.Context, skuName string, sku *skumgr.Sku, keyParams *pbc.SigningKeyParams, data []byte) ([]byte, []byte, error) {
 	if keyParams == nil {
 		return nil, nil, status.Errorf(codes.InvalidArgument, "missing signing key parameters")
 	}
@@ -628,7 +628,7 @@ func endorsePayload(skuName string, sku *skumgr.Sku, keyParams *pbc.SigningKeyPa
 			KeyLabel:           keyLabel,
 			SignatureAlgorithm: &sigAlg,
 		}
-		asn1Pubkey, asn1Sig, err := sku.SeHandle.EndorseData(data, params)
+		asn1Pubkey, asn1Sig, err := sku.SeHandle.EndorseData(ctx, data, params)
 		if err != nil {
 			return nil, nil, status.Errorf(codes.Internal, "could not endorse data payload for sku %q: %v", skuName, err)
 		}
@@ -657,7 +657,7 @@ func endorsePayload(skuName string, sku *skumgr.Sku, keyParams *pbc.SigningKeyPa
 				ParameterSets: mldsaParameterSetFromProto(key.MldsaParams.ParamSets),
 			},
 		}
-		asn1Pubkey, sigBytes, err := sku.SeHandle.EndorseData(data, params)
+		asn1Pubkey, sigBytes, err := sku.SeHandle.EndorseData(ctx, data, params)
 		if err != nil {
 			return nil, nil, status.Errorf(codes.Internal, "could not endorse data payload for sku %q: %v", skuName, err)
 		}
@@ -681,14 +681,14 @@ func (s *server) EndorseData(ctx context.Context, request *pbs.EndorseDataReques
 		return nil, status.Errorf(codes.NotFound, "unable to find sku %q. Try calling InitSession first", request.Sku)
 	}
 
-	asn1Pubkey, asn1Sig, err := endorsePayload(request.Sku, sku, request.KeyParams, request.Data)
+	asn1Pubkey, asn1Sig, err := endorsePayload(ctx, request.Sku, sku, request.KeyParams, request.Data)
 	if err != nil {
 		return nil, err
 	}
 
 	var pqcPubkey, pqcSig []byte
 	if request.PqcKeyParams != nil && sku.Config.HasUnsafeAttribute(request.PqcKeyParams.KeyLabel) {
-		pqcPubkey, pqcSig, err = endorsePayload(request.Sku, sku, request.PqcKeyParams, request.Data)
+		pqcPubkey, pqcSig, err = endorsePayload(ctx, request.Sku, sku, request.PqcKeyParams, request.Data)
 		if err != nil {
 			return nil, err
 		}
@@ -843,7 +843,7 @@ func (s *server) VerifyDeviceData(ctx context.Context, request *pbs.VerifyDevice
 			if err != nil {
 				return nil, status.Errorf(codes.Internal, "could not get HSM label for SigningKey/Dice/Mldsa/v0: %v", err)
 			}
-			if err := sku.SeHandle.VerifyMLDSASignature(keyLabel, cert.RawTBSCertificate, cert.Signature); err != nil {
+			if err := sku.SeHandle.VerifyMLDSASignature(ctx, keyLabel, cert.RawTBSCertificate, cert.Signature); err != nil {
 				return nil, status.Errorf(codes.InvalidArgument, "%q MLDSA certificate verification failed: %v", diceNames[i], err)
 			}
 			continue

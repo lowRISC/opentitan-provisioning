@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"time"
 
 	"google.golang.org/grpc"
 
@@ -30,18 +31,22 @@ var (
 	spmAuthConfig = flag.String("spm_auth_config", "", "File path to the SPM Auth configuration file. Relative to the SPM configuration directory.")
 	spmConfigDir  = flag.String("spm_config_dir", "", "Path to the configuration directory.")
 	version       = flag.Bool("version", false, "Print version information and exit")
+	reqTimeout    = flag.Duration("request_timeout", 30*time.Second, "Deadline for requests that do not set one; 0 disables")
 )
 
 func startSPMServer() (*grpc.Server, error) {
 	opts := []grpc.ServerOption{}
+	interceptors := []grpc.UnaryServerInterceptor{}
 	if *enableTLS {
 		credentials, err := grpconn.LoadServerCredentials(*caRootCerts, *serviceCert, *serviceKey)
 		if err != nil {
 			return nil, err
 		}
 		opts = append(opts, grpc.Creds(credentials))
-		opts = append(opts, grpc.UnaryInterceptor(grpconn.CheckEndpointInterceptor))
+		interceptors = append(interceptors, grpconn.CheckEndpointInterceptor)
 	}
+	interceptors = append(interceptors, grpconn.RequestTimeoutInterceptor(*reqTimeout))
+	opts = append(opts, grpc.ChainUnaryInterceptor(interceptors...))
 
 	spmServer, err := spm.NewSpmServer(spm.Options{
 		HSMSOLibPath:      *hsmSOPath,

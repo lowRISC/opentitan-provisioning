@@ -129,6 +129,10 @@ $ bazel-bin/src/spm/spm_server_/spm_server \
 YYYY/mm/DD HH:MM:DD Server is now listening on port: 5000
 ```
 
+A request that does not set a deadline gets one of 30 seconds, after which it
+stops waiting for an HSM session. Change it with `--request_timeout`; `0`
+disables it.
+
 ## Read More
 
 * [HSM Configuration](https://github.com/lowRISC/opentitan-provisioning/wiki/hsm)
