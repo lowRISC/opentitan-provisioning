@@ -403,6 +403,9 @@ http_archive(
 
 register_toolchains("//third_party/llvm_mingw:cc_toolchain_win32")
 
+# Win64 toolchain for the x64 ATE DLL.
+register_toolchains("//third_party/llvm_mingw:cc_toolchain_win64")
+
 # Protobuf matchers
 http_archive(
     name = "com_github_protobuf_matchers",

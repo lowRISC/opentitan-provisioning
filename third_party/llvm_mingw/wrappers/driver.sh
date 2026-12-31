@@ -15,7 +15,11 @@ if [ ! -d "external/${LLVM_MINGW}" ]; then
     fi
 fi
 
-PREFIX="i686-w64-mingw32"
+# The wrappers_x64 directory symlinks to this driver to target Win64.
+case "${DRIVER_DIR##*/}" in
+    wrappers_x64) PREFIX="x86_64-w64-mingw32" ;;
+    *) PREFIX="i686-w64-mingw32" ;;
+esac
 ARGS=()
 
 if [ "${PROG}" = "gcc" ] || [ "${PROG}" = "g++" ]; then
